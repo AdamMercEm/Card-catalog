@@ -1,0 +1,8 @@
+{
+  "name": "Card Dash Catalog",
+  "short_name": "Card Dash",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#101827",
+  "theme_color": "#172033"
+}
