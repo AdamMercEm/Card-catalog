@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#172033"><title>Card Dash Catalog</title><link rel="manifest" href="manifest.webmanifest"><style>body{font:16px system-ui;background:#101827;color:#f5f7fa;margin:0;padding:20px;max-width:760px;margin:auto}input,select,button{font:inherit;padding:12px;margin:5px 0;background:#243249;color:white;border:1px solid #52627b;border-radius:8px;box-sizing:border-box;width:100%}button{background:#276fca;cursor:pointer}section{background:#1b2639;padding:16px;border-radius:12px;margin:14px 0}.card{border-top:1px solid #52627b;padding:12px 0}img{max-width:110px;max-height:140px;float:right}small{color:#b9c6d8}</style></head><body><h1>Card Dash Catalog</h1><p>Offline-first trading card inventory</p><section><h2>Collections</h2><form id="collectionForm"><input id="collectionName" placeholder="New collection name" required><button>Add collection</button></form><select id="collection"></select></section><section><h2>Add card</h2><form id="cardForm"><input id="game" placeholder="Game (e.g. Cyberpunk)" required><input id="set" placeholder="Set" required><input id="number" placeholder="Card number" required><input id="name" placeholder="Card name" required><select id="condition"><option>Near Mint</option><option>Lightly Played</option><option>Moderately Played</option><option>Heavily Played</option><option>Damaged</option></select><input id="cost" type="number" step=".01" min="0" placeholder="Purchase cost ($)" required><label for="photo">Choose photo from Gallery or Files</label><input id="photo" type="file" accept="image/*"><label for="cameraPhoto">Take photo with Camera</label><input id="cameraPhoto" type="file" accept="image/*" capture="environment"><small id="photoStatus" role="status">No photo selected.</small><button>Save card / add copy</button></form><small>For duplicate cards, leave photo blank to reuse the saved photo.</small></section><section><h2>Inventory</h2><input id="search" placeholder="Search cards"><div id="inventory"></div></section><section><h2>Backup</h2><button id="export">Export JSON backup</button><input id="import" type="file" accept="application/json"><small>Data stays on this device unless you export a backup. Browser storage can be cleared; export regularly.</small></section><script type="module">
+import {openInventoryDatabase,migrateLegacyInventory,writeInventory} from "./storage.js";
+const KEY='carddash-v1';
+const el=id=>document.getElementById(id),money=n=>'$'+Number(n).toFixed(2);
+let database,db={collections:[],cards:[]};
+async function save(next){
+  await writeInventory(database,next);
+  db=next;
+  render();
+}
+function reportError(error){console.error(error);alert('Could not save changes. Your previous inventory remains intact. Please export a backup and retry.');}
+
+function render(){const chosen=el('collection').value;el('collection').innerHTML=db.collections.map(c=>'<option value="'+c.id+'">'+escapeHtml(c.name)+'</option>').join('');if(db.collections.some(c=>c.id===chosen))el('collection').value=chosen;const q=el('search').value.toLowerCase(),id=el('collection').value;el('inventory').innerHTML=db.cards.filter(c=>c.collectionId===id&&[c.game,c.set,c.number,c.name].join(' ').toLowerCase().includes(q)).map(c=>{const costs=c.costs||[];return '<div class="card">'+(c.photo?'<img alt="Card photo" src="'+c.photo+'">':'')+'<strong>'+escapeHtml(c.name)+'</strong><p>'+escapeHtml(c.game)+' · '+escapeHtml(c.set)+' #'+escapeHtml(c.number)+' · '+escapeHtml(c.condition)+'</p><p>Copies: '+costs.length+' · Average: '+money(costs.reduce((a,b)=>a+b,0)/costs.length)+' · Min: '+money(Math.min(...costs))+' · Max: '+money(Math.max(...costs))+'</p></div>'}).join('')||'<p>No matching cards yet.</p>'}
+function escapeHtml(s){return String(s).replace(/[&<>"']/g,x=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[x]))}
+el('collectionForm').onsubmit=async e=>{
+ e.preventDefault();
+ const next=structuredClone(db);
+ const collection={id:crypto.randomUUID(),name:el('collectionName').value.trim()};
+ next.collections.push(collection);
+ try{await save(next);el('collectionForm').reset();el('collection').value=collection.id;render()}catch(error){reportError(error)}
+};
+el('cardForm').onsubmit=async e=>{
+ e.preventDefault();
+ const collectionId=el('collection').value;
+ if(!collectionId)return alert('Create a collection first');
+ const v=id=>el(id).value.trim(),cost=Number(v('cost'));
+ const next=structuredClone(db);
+ const existing=next.cards.find(c=>c.collectionId===collectionId&&c.game===v('game')&&c.set===v('set')&&c.number===v('number')&&c.condition===v('condition'));
+ let photo=existing?.photo||'';
+ const file=el('photo').files[0]||el('cameraPhoto').files[0];
+ if(!file&&!existing){alert('No photo was received from Android. Please choose a photo again before saving.');return;}
+ try{
+  if(file){photo=await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.onerror=()=>reject(r.error||Error('Photo could not be read'));r.onabort=()=>reject(Error('Photo selection cancelled'));r.readAsDataURL(file)});if(typeof photo!=='string'||!photo.startsWith('data:image/'))throw Error('Invalid photo data')}
+  if(existing){existing.costs.push(cost);if(file)existing.photo=photo}
+  else next.cards.push({id:crypto.randomUUID(),collectionId,game:v('game'),set:v('set'),number:v('number'),name:v('name'),condition:v('condition'),costs:[cost],photo});
+  await save(next);el('cardForm').reset();el('photoStatus').textContent='No photo selected.';
+ }catch(error){reportError(error)}
+};
+function photoChosen(source,other){const file=el(source).files[0];if(file){el(other).value='';el('photoStatus').textContent='Photo attached: '+file.name+' ('+Math.round(file.size/1024)+' KB)';}else{el('photoStatus').textContent='No photo selected — Android did not return a file. Please retry.';}}
+el('photo').addEventListener('change',()=>photoChosen('photo','cameraPhoto'));
+el('cameraPhoto').addEventListener('change',()=>photoChosen('cameraPhoto','photo'));
+el('collection').onchange=render;el('search').oninput=render;el('export').onclick=()=>{const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(db,null,2)],{type:'application/json'}));a.href=url;a.download='card-dash-backup.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};el('import').onchange=async e=>{try{const obj=JSON.parse(await e.target.files[0].text());if(!Array.isArray(obj.collections)||!Array.isArray(obj.cards))throw Error('Invalid backup');if(confirm('Replace current inventory with this backup?')){await save(obj)}}catch(err){alert('Could not import backup: '+err.message)}};try{
+ database=await openInventoryDatabase();
+ db=await migrateLegacyInventory(database);
+ render();
+}catch(error){
+ console.error(error);
+ alert('Inventory storage could not be opened. No data was deleted. Please keep your backup and retry.');
+ el('collectionForm').querySelector('button').disabled=true;
+ el('cardForm').querySelector('button').disabled=true;
+ el('import').disabled=true;
+}
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script></body></html>
