@@ -1,6 +1,6 @@
 {
-  "appId": "com.carddash.catalog",
-  "appName": "Card Dash Catalog",
+  "appId": "com.carddash.catalog.preview",
+  "appName": "Card Dash Catalog Preview",
   "webDir": "www",
   "server": {
     "androidScheme": "https"
